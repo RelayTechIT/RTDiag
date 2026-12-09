@@ -124,7 +124,7 @@ function Update-Windows11 {
             exit 1
         }
 
-        function Get-HardwareReadiness() {
+        function Get-HardwareReadiness {
             # Modified copy of https://aka.ms/HWReadinessScript minus the signature, as of 7/26/2023.
             # Only modification was replacing Get-WmiObject with Get-CimInstance for PowerShell 7 compatibility
             # Source Microsoft article: https://techcommunity.microsoft.com/t5/microsoft-endpoint-manager-blog/understanding-readiness-for-windows-11-with-microsoft-endpoint/ba-p/2770866
