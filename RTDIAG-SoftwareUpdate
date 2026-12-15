@@ -87,6 +87,15 @@ function Update-WingetPackages {
 };
 
 ### Script Start
+Write-Host "Checking the currentuser executionpolicy:";
+$CurrentSetting = Get-ExecutionPolicy -Scope CurrentUser;
+$CorrectSetting = "RemoteSigned";
+if ($CurrentSetting -ne $CorrectSetting) {
+    Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned;
+    Write-Host "    Updated the currentuser executionpolicy from: $($CurrentSetting) to $($CorrectSetting)";
+} else {
+    Write-Host "    The currentuser executionpolicy is set correctly with value: $($CurrentSetting)";
+};
 
 Write-Host "Set Powershell TLS to TLS1.3";
 $CurrentSetting = [Net.ServicePointManager]::SecurityProtocol;
