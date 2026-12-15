@@ -1,5 +1,3 @@
-if (!$GithubToken) {$GitHubToken = Read-Host -Prompt "You must enter your github token to continue."}
-
 function Choco-Sideload {
     param (
       $token = $GitHubToken,
@@ -181,8 +179,12 @@ if ($ChocoChk) {
     Write-Host "    Powershell 7 installed using Chocolatey Successfully";
 };
 
-Write-Host "Checking for Software Packages that could be managed by Chocolatey";
-Choco-Sideload -Verbose;
+if ($GitHubToken) {
+    Write-Host "Checking for Software Packages that could be managed by Chocolatey";
+    Choco-Sideload -Githubtoken $Githubtoken -Verbose;
+};
+
+
 
 
 Write-Host "Creating a list of Chocolatey Software:";
@@ -209,7 +211,7 @@ Write-Host "Checking for windows updates";
 $WinUpdatesImportant = Get-WindowsUpdate -NotCategory 'Drivers';
 $WinUpdatesAll = Get-WindowsUpdate;
 
-$Info = @()
+$Info = @();
 $Info += @([PSCustomObject]@{
     Name = "Reboot WinUpdate"; 
     Value = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired';
@@ -248,15 +250,15 @@ $Info += @([PSCustomObject]@{
 });
 $Info += @([PSCustomObject]@{
     Name = "WingetList"; 
-    Value = $WingetList.count;
+    Value = $WingetList.id.count;
 });
 $Info += @([PSCustomObject]@{
-    Name = "WingetList"; 
-    Value = $WingetOutdated.count;
+    Name = "WingetOutdated"; 
+    Value = $WingetOutdated.id.count;
 });
 $Info += @([PSCustomObject]@{
     Name = "Choco List"; 
-    Value = $ChocoList.count;
+    Value = if (!$ChocoList) {0} else {$ChocoList.id.count;};
 });
 $Info += @([PSCustomObject]@{
     Name = "Choco Outdated"; 
