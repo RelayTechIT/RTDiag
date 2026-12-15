@@ -110,6 +110,8 @@ $LocalPackageProvider = Get-PackageProvider -ListAvailable NuGet -ErrorAction si
 $OnlinePackageProvider = Find-PackageProvider -Name NuGet -ErrorAction SilentlyContinue;
 if (!$LocalPackageProvider) {
     Write-Host "    Package Provider $($Name) is not installed.";
+    Install-PackageProvider -Name Nuget -Force;
+    Write-Host "    Package Provider $($Name) version: $($OnlinePackageProvider.version) installed successfully.";
 } else {
     if ($LocalPackageProvider.Version -lt $OnlinePackageProvider.Version) {
         Write-Host "    Package Provider $($Name) needs to be updated from version: $($LocalPackageProvider.version) to version: $($OnlinePackageProvider.version)";
