@@ -240,11 +240,11 @@ $Info += @([PSCustomObject]@{
 });
 $Info += @([PSCustomObject]@{
     Name = "PowerShellGet"; 
-    Value = (PSWindowsUpdate -ListAvailable PowerShellGet -ErrorAction silentlycontinue).version;
+    Value = (Get-Module -ListAvailable PowerShellGet -ErrorAction silentlycontinue).version;
 });
 $Info += @([PSCustomObject]@{
     Name = "PackageManagement"; 
-    Value = (PSWindowsUpdate -ListAvailable PackageManagement -ErrorAction silentlycontinue).version;
+    Value = (Get-Module -ListAvailable PackageManagement -ErrorAction silentlycontinue).version;
 });
 $Info += @([PSCustomObject]@{
     Name = "WingetList"; 
