@@ -260,7 +260,7 @@ $Info += @([PSCustomObject]@{
 });
 $Info += @([PSCustomObject]@{
     Name = "Choco Outdated"; 
-    Value = $ChocoOutdated.count;
+    Value = if (!$ChocoOutdated) {0} else {$ChocoOutdated.id.count;};
 });
 $Info += @([PSCustomObject]@{
     Name = "WinUpdates All"; 
