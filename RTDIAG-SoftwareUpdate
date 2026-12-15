@@ -1,0 +1,263 @@
+if (!$GithubToken) {$GitHubToken = Read-Host -Prompt "You must enter your github token to continue."}
+
+function Choco-Sideload {
+    param (
+      $token = $GitHubToken,
+        [Switch]$Verbose
+    )
+    $url = "https://raw.githubusercontent.com/RelayTechIT/Private/refs/heads/main/UniqueChocoSoftware.csv";
+    if (!$Token) {
+      Write-Host "You need to enter a Github Token to continue";
+       Return;
+    }
+    $token = $GitHubToken;
+    $headers = @{Authorization = "token $token"};
+    $CSVSoftwareMatrix = (Invoke-RestMethod -Uri $url -Headers $headers) | ConvertFrom-Csv | Where-Object {$_.'Choco Package ID'};
+    $LocalChocoSoftware = choco list --lo -r | ConvertFrom-Csv -delimiter "|" -Header Id,Version;
+    $RegInstallPaths = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*');
+    $LocalSoftware = Get-ItemProperty $RegInstallPaths -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName} | Select-Object DisplayName, DisplayVersion;    
+    
+    $Results = @();
+    foreach ($Pkg in $CSVSoftwareMatrix) {
+        if ($LocalSoftware | Where-Object {$_.DisplayName -eq $Pkg.Software} | Select-Object -First 1) {
+            if ($LocalChocoSoftware.id -contains "$($Pkg.'Choco Package ID')") {$ChocoInstalled = $true;} else {$ChocoInstalled = $false};
+            $Results += @([PSCustomObject]@{
+                SoftwareName    = $Pkg.Software;
+                ChocoPkgID      = $Pkg.'Choco Package ID';
+                ChocoInstalled  = $ChocoInstalled;
+            });
+        };
+    };
+    if ($Verbose) {Write-Host "$($Results.count) results";};
+    ($results | Where-Object {!$_.ChocoInstalled} | Select-Object ChocoPkgID -Unique).ChocoPkgID | ForEach-Object {
+        $Pkg = $_;
+        $ChocoSideload = choco install --lo -r -e "$($Pkg)" -n;
+        $ChocoChk = choco list --lo -r -e "$($Pkg)" | ConvertFrom-Csv -delimiter "|" -Header Id,Version;
+        if ($ChocoChk) {
+            if ($Verbose) {Write-Host "Side-Loaded Choco App: $($ChocoChk.Id) Ver: $($ChocoChk.Version)";};
+            $Total++
+        } else {
+            if ($Verbose) {Write-Host "Error Side-Loading Choco App: $($ChocoChk.Id) Ver: $($ChocoChk.Version)" -ForegroundColor Red;};
+        };
+    };
+    if ($Verbose) {Write-Host ""; Write-Host "Found and side-loaded $($Total) packages into Chocolatey";};
+};
+
+function Stop-AllOtherPowerShell {
+    Write-Host "Stopping any other running PowerShell processes:";
+    $PowerShellChk = Get-Process powershell, pwsh -ErrorAction SilentlyContinue | Where-Object Id -ne $PID;
+    $PowerShellChk | Stop-Process -Force;
+    Write-Host "    Stopped $($PowerShellChk.count) running PowerShell processes.";    
+};
+
+function Update-ChocoPackages {
+    param (
+        $ChocoOutdated
+    )
+    if ($ChocoOutdated) {
+        Write-Host "Updating $($ChocoOutdated.count) outdated Chocolatey Packages:";
+        $n = 1;
+        $ChocoOutdated | foreach {
+            Write-Host "    ($($n) of $($ChocoOutdated.count)) Updating package ID: $($_.Id)";
+            $ChocoUpgrade = choco upgrade --lo -r -e $($_.Id);
+            $n++;
+        };
+    } else {
+        Write-Host "0 Chocolatey packages in need of an update.";
+        Return;
+    };
+};
+
+function Update-WingetPackages {
+    param (
+        $WingetOutdated
+    )
+    if ($WingetOutdated) {
+        Write-Host "Updating $($WingetOutdated.count) outdated Winget Packages:";
+        $n = 1;
+        $WingetOutdated | foreach {
+            Write-Host "    ($($n) of $($WingetOutdated.count)) Updating package ID: $($_.Id)";
+            & "C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -Command {Get-WingetPackage -Id "$($_.id)" | Update-WinGetPackage;};
+            $n++;
+        };
+    } else {
+        Write-Host "0 Chocolatey packages in need of an update.";
+        Return;
+    };
+};
+
+### Script Start
+
+Write-Host "Set Powershell TLS to TLS1.3";
+$CurrentSetting = [Net.ServicePointManager]::SecurityProtocol;
+$CorrectSetting = "Tls13";
+if ([Net.ServicePointManager]::SecurityProtocol -ne $CorrectSetting){
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::$CorrectSetting;
+    Write-Host "    Changed TLS Setting from: $($CurrentSetting) to: $($CorrectSetting)";
+} else {
+    Write-Host "    Confirmed TLS setting is correct.";
+};
+
+Write-Host "Checking for the NuGet Powershell package-provider:";
+$LocalPackageProvider = Get-PackageProvider -ListAvailable NuGet -ErrorAction silentlycontinue;
+$OnlinePackageProvider = Find-PackageProvider -Name NuGet -ErrorAction SilentlyContinue;
+if (!$LocalPackageProvider) {
+    Write-Host "    Package Provider $($Name) is not installed.";
+} else {
+    if ($LocalPackageProvider.Version -lt $OnlinePackageProvider.Version) {
+        Write-Host "    Package Provider $($Name) needs to be updated from version: $($LocalPackageProvider.version) to version: $($OnlinePackageProvider.version)";
+    } else {
+        Write-Host "    Package Provider $($Name) is on most recent version: $($LocalPackageProvider.version)";
+    };
+};
+
+
+Write-Host "Checking for required Powershell Modules:";
+$Modules = "Microsoft.WinGet.Client", "PSWindowsUpdate", "PowerShellGet", "PackageManagement";
+foreach ($Module in $Modules) {
+    Write-Host "Checking PS Module: $($Module)";
+    $ModuleLocal = Get-InstalledModule -Name $Module -ErrorAction SilentlyContinue;
+    if ($ModuleLocal) {
+        $PSGet = $true;
+    } else {
+        $ModuleLocal = Get-Module -ListAvailable $Module -ErrorAction silentlycontinue;
+        if ($ModuleLocal) {
+            $PSGet = $False;
+        };
+    };
+    $ModuleOnline = Find-Module -Name $Module -ErrorAction SilentlyContinue;
+
+    Write-Host "Module: $($Module) checking for duplicate modules";
+    if ($ModuleLocal.count -gt 1) {
+        Write-Host "Module: $($Module) duplicate modules detected. Uninstalling duplicate modules.";
+        $ModuleLocal | where-object {$_.Version -ne ($ModuleLocal | Sort-Object -Property Version -Descending | Select -First 1).Version} | Uninstall-Module;
+        Write-Host "Module: $($Module) $($ModuleLocal.count - 1) duplicate modules removed";
+        $ModuleLocal = Get-Module -ListAvailable $Module -ErrorAction silentlycontinue;
+    } else {
+        Write-Host "Module: $($Module) has no duplicate modules";
+    };
+
+    if (!$ModuleLocal) {
+        Write-Host "    PS Module: $($Module) is not installed";
+        Install-Module -name $Module -force -Scope AllUsers;
+    } else {
+        if ($PSGet) {
+            Write-Host "    PS Module: $($Module) was installed using PowershellGet";
+            if ($ModuleLocal.version -lt $ModuleOnline.version) {
+                Write-Host "    PS Module: $($Module) version: $($ModuleLocal.version) needs updated to version: $($ModuleOnline.version)";
+                Update-Module -name $Module -force;
+                Write-Host "    PS Module: $($Module) version: $($ModuleLocal.version) has been updated to version: $($ModuleOnline.version)";
+            } else {
+                Write-Host "    PS Module: $($Module) version: $($ModuleLocal.version) is up to date.";
+            };
+        } else {
+            Write-Host "    PS Module: $($Module) was NOT installed using PowershellGet";
+            if ($ModuleLocal.version -lt $ModuleOnline.version) {
+                Write-Host "    PS Module: $($Module) version: $($ModuleLocal.version) needs updated to version: $($ModuleOnline.version)";
+                Install-Module -name $Module -force -AllowClobber;
+                Write-Host "    PS Module: $($Module) version: $($ModuleLocal.version) has been installed with version: $($ModuleOnline.version)";
+            } else {
+                Write-Host "    PS Module: $($Module) version: $($ModuleLocal.version) is up to date.";
+            };
+        };
+    };
+};
+
+Write-Host "Checking for Powershell 7 Core";
+$ChocoChk = choco list -lo -r -e powershell-core | ConvertFrom-Csv -Delimiter "|" -Header Id, Version;
+if ($ChocoChk) {
+    Write-Host "    Powershell 7 is present";
+} else {
+    choco install -lo -r -e powershell-core -y > $null;
+    Write-Host "    Powershell 7 installed using Chocolatey Successfully";
+};
+
+Write-Host "Checking for Software Packages that could be managed by Chocolatey";
+Choco-Sideload -Verbose;
+
+
+Write-Host "Creating a list of Chocolatey Software:";
+$ChocoList = choco list --lo -r | ConvertFrom-Csv -delimiter "|" -Header Id,CurrentVersion;
+Write-Host "    Chocolatey has $($ChocoList.count) packages installed on this system.";
+$ChocoOutdated = choco outdated --lo -r | ConvertFrom-Csv -delimiter "|" -Header Id,CurrentVersion,AvailVersion;
+Write-Host "    Chocolatey has $($ChocoOutdated.count) packages in need of update on this system.";
+
+
+Write-Host "Checking for Winget Packages";
+$PS7Path = "C:\Program Files\PowerShell\7\pwsh.exe";
+If (!(test-path $PS7Path)) {
+    Write-Host "    Powershell 7 Core is missing. Install and run this check again.";
+} else {
+    $WingetList = & $PS7Path -NoProfile -NonInteractive -Command {Get-WingetPackage;};
+    $WingetOutdated = $WingetList | Where-Object {$_.IsUpdateAvailable};
+    Write-Host "    Winget Packages Installed:      $($WingetList.count)";
+    Write-Host "                  Up To Date :      $($WingetList.count - $WingetOutdated.count)";
+    Write-Host "                Update Needed:      $($WingetOutdated.count)";
+};
+
+
+Write-Host "Checking for windows updates";
+$WinUpdatesImportant = Get-WindowsUpdate -NotCategory 'Drivers';
+$WinUpdatesAll = Get-WindowsUpdate;
+
+$Info = @()
+$Info += @([PSCustomObject]@{
+    Name = "Reboot WinUpdate"; 
+    Value = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired';
+});
+$Info += @([PSCustomObject]@{
+    Name = "Reboot ComponentBased"; 
+    Value = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending';
+});
+$Info += @([PSCustomObject]@{
+    Name = "Reboot PendingFileRename"; 
+    Value = [bool](Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name 'PendingFileRenameOperations' -ErrorAction SilentlyContinue);
+});
+$Info += @([PSCustomObject]@{
+    Name = "TLS Version"; 
+    Value = [Net.ServicePointManager]::SecurityProtocol;
+});
+$Info += @([PSCustomObject]@{
+    Name = "Nuget Version"; 
+    Value = (Get-PackageProvider -ListAvailable NuGet -ErrorAction silentlycontinue).version;
+});
+$Info += @([PSCustomObject]@{
+    Name = "Microsoft.WinGet.Client Version"; 
+    Value = (Get-Module -ListAvailable Microsoft.WinGet.Client -ErrorAction silentlycontinue).version;
+});
+$Info += @([PSCustomObject]@{
+    Name = "PSWindowsUpdate"; 
+    Value = (Get-Module -ListAvailable PSWindowsUpdate -ErrorAction silentlycontinue).version;
+});
+$Info += @([PSCustomObject]@{
+    Name = "PowerShellGet"; 
+    Value = (PSWindowsUpdate -ListAvailable PowerShellGet -ErrorAction silentlycontinue).version;
+});
+$Info += @([PSCustomObject]@{
+    Name = "PackageManagement"; 
+    Value = (PSWindowsUpdate -ListAvailable PackageManagement -ErrorAction silentlycontinue).version;
+});
+$Info += @([PSCustomObject]@{
+    Name = "WingetList"; 
+    Value = $WingetList.count;
+});
+$Info += @([PSCustomObject]@{
+    Name = "WingetList"; 
+    Value = $WingetOutdated.count;
+});
+$Info += @([PSCustomObject]@{
+    Name = "Choco List"; 
+    Value = $ChocoList.count;
+});
+$Info += @([PSCustomObject]@{
+    Name = "Choco Outdated"; 
+    Value = $ChocoOutdated.count;
+});
+$Info += @([PSCustomObject]@{
+    Name = "WinUpdates All"; 
+    Value = $WinUpdatesAll.count;
+});
+$Info += @([PSCustomObject]@{
+    Name = "WinUpdates Important"; 
+    Value = $WinUpdatesImportant.count;
+});
